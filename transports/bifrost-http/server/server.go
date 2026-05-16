@@ -16,8 +16,15 @@ import (
 
 	"github.com/fasthttp/router"
 	"github.com/google/uuid"
+	"github.com/maximhq/bifrost/admin"
+	"github.com/maximhq/bifrost/admin/audit"
+	"github.com/maximhq/bifrost/admin/openai"
+	"github.com/maximhq/bifrost/admin/anthropic"
+	"github.com/maximhq/bifrost/admin/provider"
+	"github.com/maximhq/bifrost/admin/sync"
 	bifrost "github.com/maximhq/bifrost/core"
 	"github.com/maximhq/bifrost/core/schemas"
+	"github.com/maximhq/bifrost/framework/adminstore"
 	"github.com/maximhq/bifrost/framework/configstore"
 	"github.com/maximhq/bifrost/framework/configstore/tables"
 	"github.com/maximhq/bifrost/framework/encrypt"
@@ -139,6 +146,11 @@ type BifrostHTTPServer struct {
 	WSTicketStore     *handlers.WSTicketStore
 
 	wsPool *bfws.Pool
+
+	adminStore    adminstore.AdminStore
+	adminRegistry *provider.Registry
+	adminEngine   *sync.Engine
+	adminHandler  *admin.Handler
 }
 
 var logger schemas.Logger
@@ -1215,6 +1227,32 @@ func (s *BifrostHTTPServer) RegisterUIRoutes(middlewares ...schemas.BifrostHTTPM
 	handlers.NewUIHandler(s.UIContent).RegisterRoutes(s.Router, middlewares...)
 }
 
+// RegisterAdminRoutes registers the admin API routes.
+func (s *BifrostHTTPServer) RegisterAdminRoutes() {
+	admin.InitAPIKey()
+
+	db := s.Config.ConfigStore.DB()
+	if db == nil {
+		logger.Warn("admin store: no DB available, skipping admin routes")
+		return
+	}
+
+	s.adminStore = adminstore.NewRDBAdminStore(db)
+	if err := s.adminStore.AutoMigrate(context.Background()); err != nil {
+		logger.Warn("admin store migration failed: %v", err)
+		return
+	}
+
+	s.adminRegistry = provider.NewRegistry()
+	s.adminRegistry.Register(openai.NewAdapter())
+	s.adminRegistry.Register(anthropic.NewAdapter())
+
+	auditLogger := audit.NewLogger(s.adminStore)
+	s.adminEngine = sync.NewEngine(s.adminStore, s.adminRegistry, auditLogger)
+	s.adminHandler = admin.NewHandler(s.adminStore, s.adminEngine, s.adminRegistry)
+	s.adminHandler.RegisterRoutes(s.Router)
+}
+
 // GetAllRedactedKeys gets all redacted keys from the config store
 func (s *BifrostHTTPServer) GetAllRedactedKeys(ctx context.Context, ids []string) []schemas.Key {
 	if s.Config == nil || s.Config.ConfigStore == nil {
@@ -1507,6 +1545,8 @@ func (s *BifrostHTTPServer) Bootstrap(ctx context.Context) error {
 	}
 	// Register UI handler
 	s.RegisterUIRoutes()
+	// Register admin API routes
+	s.RegisterAdminRoutes()
 	// Create fasthttp server instance
 	s.Server = &fasthttp.Server{
 		Handler:            handlers.SecurityHeadersMiddleware()(handlers.CorsMiddleware(s.Config)(handlers.RequestDecompressionMiddleware(s.Config)(s.Router.Handler))),
