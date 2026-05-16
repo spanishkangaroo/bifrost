@@ -12,8 +12,9 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/klauspost/compress v1.18.2
 	github.com/mark3labs/mcp-go v0.43.2
+	github.com/maximhq/bifrost/admin v0.0.0-00010101000000-000000000000
 	github.com/maximhq/bifrost/core v1.5.10
-	github.com/maximhq/bifrost/framework v1.3.10
+	github.com/maximhq/bifrost/framework v1.5.10
 	github.com/maximhq/bifrost/plugins/compat v0.1.9
 	github.com/maximhq/bifrost/plugins/governance v1.5.10
 	github.com/maximhq/bifrost/plugins/logging v1.5.10
@@ -207,4 +208,9 @@ require (
 	google.golang.org/protobuf v1.36.11 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	gorm.io/driver/postgres v1.6.0 // indirect
+)
+
+replace (
+	github.com/maximhq/bifrost/admin => ../admin
+	github.com/maximhq/bifrost/framework => ../framework
 )
